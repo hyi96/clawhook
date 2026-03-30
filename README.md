@@ -88,4 +88,44 @@ The production Caddy config is [deploy/Caddyfile](/home/marscreeping/projects/cl
 
 ## HTTPS edge
 
-If you do not want the bundled Caddy service, terminate TLS separately and proxy only to local `clawhook`.
+If the host already has nginx, Certbot, or another TLS terminator serving other domains, do not use `compose.prod.yaml`. Run only the backend service with `compose.yaml` and keep TLS at the existing edge.
+
+Backend-only deploy:
+
+```bash
+cp .env.example .env
+docker compose up --build -d
+```
+
+Example nginx site:
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name clawhook.example.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:4187;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 75s;
+        proxy_send_timeout 75s;
+    }
+}
+```
+
+Then issue or attach the certificate using the existing host flow, for example:
+
+```bash
+sudo certbot --nginx -d clawhook.example.com
+```
+
+After cert issuance, the public endpoint should return `401` without a token:
+
+```bash
+curl -i -X POST https://clawhook.example.com/hooks/agent
+```
