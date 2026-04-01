@@ -12,17 +12,23 @@ import (
 )
 
 const (
-	defaultListenAddr      = "127.0.0.1:4187"
-	defaultPublicPath      = "/hooks/agent"
-	defaultTimeoutSeconds  = 60
-	defaultMaxBodyBytes    = 64 * 1024
-	envListenAddr          = "CLAWHOOK_LISTEN_ADDR"
-	envIngressToken        = "CLAWHOOK_INGRESS_TOKEN"
-	envMaxBodyBytes        = "CLAWHOOK_MAX_BODY_BYTES"
-	envPublicPath          = "CLAWHOOK_PUBLIC_PATH"
-	envOpenClawHookURL     = "OPENCLAW_HOOK_URL"
-	envOpenClawHookToken   = "OPENCLAW_HOOK_TOKEN"
-	envOpenClawTimeoutSecs = "OPENCLAW_TIMEOUT_SECONDS"
+	defaultListenAddr         = "127.0.0.1:4187"
+	defaultPublicPath         = "/hooks/agent"
+	defaultForwardMode        = ForwardModeAgent
+	defaultTimeoutSeconds     = 60
+	defaultMaxBodyBytes       = 64 * 1024
+	envListenAddr             = "CLAWHOOK_LISTEN_ADDR"
+	envIngressToken           = "CLAWHOOK_INGRESS_TOKEN"
+	envMaxBodyBytes           = "CLAWHOOK_MAX_BODY_BYTES"
+	envPublicPath             = "CLAWHOOK_PUBLIC_PATH"
+	envOpenClawForwardMode    = "OPENCLAW_FORWARD_MODE"
+	envOpenClawDefaultName    = "OPENCLAW_DEFAULT_NAME"
+	envOpenClawDefaultMode    = "OPENCLAW_DEFAULT_WAKE_MODE"
+	envOpenClawDefaultDeliver = "OPENCLAW_DEFAULT_DELIVER"
+	envOpenClawDefaultTimeout = "OPENCLAW_DEFAULT_TIMEOUT_SECONDS"
+	envOpenClawHookURL        = "OPENCLAW_HOOK_URL"
+	envOpenClawHookToken      = "OPENCLAW_HOOK_TOKEN"
+	envOpenClawTimeoutSecs    = "OPENCLAW_TIMEOUT_SECONDS"
 )
 
 type Config struct {
@@ -30,6 +36,8 @@ type Config struct {
 	PublicPath          string
 	IngressToken        string
 	MaxBodyBytes        int64
+	OpenClawForwardMode ForwardMode
+	OpenClawDefaults    ForwardDefaults
 	OpenClawHookURL     string
 	OpenClawHookToken   string
 	OpenClawTimeout     time.Duration
@@ -52,6 +60,16 @@ func LoadConfig() (Config, error) {
 		return Config{}, fmt.Errorf("%s is required", envIngressToken)
 	}
 
+	openClawForwardMode, err := parseForwardMode(valueOrDefault(os.Getenv(envOpenClawForwardMode), string(defaultForwardMode)))
+	if err != nil {
+		return Config{}, fmt.Errorf("%s is invalid: %w", envOpenClawForwardMode, err)
+	}
+
+	openClawDefaults, err := loadForwardDefaults()
+	if err != nil {
+		return Config{}, err
+	}
+
 	maxBodyBytes, err := parsePositiveInt64(envMaxBodyBytes, valueOrDefault(os.Getenv(envMaxBodyBytes), strconv.FormatInt(defaultMaxBodyBytes, 10)))
 	if err != nil {
 		return Config{}, err
@@ -61,7 +79,7 @@ func LoadConfig() (Config, error) {
 	if strings.TrimSpace(openClawHookURL) == "" {
 		return Config{}, fmt.Errorf("%s is required", envOpenClawHookURL)
 	}
-	if err := validateLoopbackHookURL(openClawHookURL); err != nil {
+	if err := validateLoopbackHookURL(openClawHookURL, openClawForwardMode); err != nil {
 		return Config{}, fmt.Errorf("%s is invalid: %w", envOpenClawHookURL, err)
 	}
 
@@ -80,6 +98,8 @@ func LoadConfig() (Config, error) {
 		PublicPath:          publicPath,
 		IngressToken:        ingressToken,
 		MaxBodyBytes:        maxBodyBytes,
+		OpenClawForwardMode: openClawForwardMode,
+		OpenClawDefaults:    openClawDefaults,
 		OpenClawHookURL:     openClawHookURL,
 		OpenClawHookToken:   openClawHookToken,
 		OpenClawTimeout:     time.Duration(timeoutSeconds) * time.Second,
@@ -103,6 +123,72 @@ func parsePositiveInt(name string, raw string) (int, error) {
 		return 0, fmt.Errorf("%s must be greater than zero", name)
 	}
 	return value, nil
+}
+
+func parseOptionalBool(name string, raw string) (*bool, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s must be true or false: %w", name, err)
+	}
+
+	return &value, nil
+}
+
+func parseOptionalPositiveInt(name string, raw string) (*int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+
+	value, err := parsePositiveInt(name, raw)
+	if err != nil {
+		return nil, err
+	}
+
+	return &value, nil
+}
+
+func parseOptionalWakeMode(name string, raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+
+	switch raw {
+	case "now", "next-heartbeat":
+		return raw, nil
+	default:
+		return "", fmt.Errorf("%s must be %q or %q", name, "now", "next-heartbeat")
+	}
+}
+
+func loadForwardDefaults() (ForwardDefaults, error) {
+	defaultWakeMode, err := parseOptionalWakeMode(envOpenClawDefaultMode, os.Getenv(envOpenClawDefaultMode))
+	if err != nil {
+		return ForwardDefaults{}, err
+	}
+
+	defaultDeliver, err := parseOptionalBool(envOpenClawDefaultDeliver, os.Getenv(envOpenClawDefaultDeliver))
+	if err != nil {
+		return ForwardDefaults{}, err
+	}
+
+	defaultTimeoutSeconds, err := parseOptionalPositiveInt(envOpenClawDefaultTimeout, os.Getenv(envOpenClawDefaultTimeout))
+	if err != nil {
+		return ForwardDefaults{}, err
+	}
+
+	return ForwardDefaults{
+		Name:           strings.TrimSpace(os.Getenv(envOpenClawDefaultName)),
+		WakeMode:       defaultWakeMode,
+		Deliver:        defaultDeliver,
+		TimeoutSeconds: defaultTimeoutSeconds,
+	}, nil
 }
 
 func parsePositiveInt64(name string, raw string) (int64, error) {
@@ -137,7 +223,7 @@ func normalizePublicPath(raw string) (string, error) {
 	return cleaned, nil
 }
 
-func validateLoopbackHookURL(raw string) error {
+func validateLoopbackHookURL(raw string, forwardMode ForwardMode) error {
 	parsed, err := url.Parse(raw)
 	if err != nil {
 		return fmt.Errorf("parse URL: %w", err)
@@ -165,6 +251,9 @@ func validateLoopbackHookURL(raw string) error {
 	}
 	if !ip.IsLoopback() {
 		return fmt.Errorf("host must be loopback-only")
+	}
+	if path.Base(parsed.Path) != string(forwardMode) {
+		return fmt.Errorf("path must end with /%s when %s=%q", forwardMode, envOpenClawForwardMode, forwardMode)
 	}
 
 	return nil

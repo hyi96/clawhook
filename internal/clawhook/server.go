@@ -19,14 +19,16 @@ type Server struct {
 	publicPath        string
 	ingressToken      string
 	maxBodyBytes      int64
+	forwardMode       ForwardMode
+	forwardDefaults   ForwardDefaults
 	openClawForwarder Forwarder
 }
 
 func NewServer(cfg Config, logger *slog.Logger) *Server {
-	return NewServerWithForwarder(cfg.PublicPath, cfg.IngressToken, cfg.MaxBodyBytes, NewOpenClawClient(cfg), logger)
+	return NewServerWithForwarder(cfg.PublicPath, cfg.IngressToken, cfg.MaxBodyBytes, cfg.OpenClawForwardMode, cfg.OpenClawDefaults, NewOpenClawClient(cfg), logger)
 }
 
-func NewServerWithForwarder(publicPath string, ingressToken string, maxBodyBytes int64, openClawForwarder Forwarder, logger *slog.Logger) *Server {
+func NewServerWithForwarder(publicPath string, ingressToken string, maxBodyBytes int64, forwardMode ForwardMode, forwardDefaults ForwardDefaults, openClawForwarder Forwarder, logger *slog.Logger) *Server {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -36,6 +38,8 @@ func NewServerWithForwarder(publicPath string, ingressToken string, maxBodyBytes
 		publicPath:        publicPath,
 		ingressToken:      ingressToken,
 		maxBodyBytes:      maxBodyBytes,
+		forwardMode:       forwardMode,
+		forwardDefaults:   forwardDefaults,
 		openClawForwarder: openClawForwarder,
 	}
 }
@@ -107,9 +111,10 @@ func (s *Server) handleHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name = payload.Name
+	name = payload.EffectiveName(s.forwardDefaults)
+	forwardBody := payload.ForwardBody(s.forwardMode, body, s.forwardDefaults)
 
-	if err := s.openClawForwarder.Forward(r.Context(), body); err != nil {
+	if err := s.openClawForwarder.Forward(r.Context(), forwardBody); err != nil {
 		attrs := []any{"request_id", requestID, "name", name, "outcome", "upstream_rejected"}
 		var upstreamStatusErr UpstreamStatusError
 		statusCode := http.StatusBadGateway

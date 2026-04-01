@@ -8,7 +8,7 @@ It exists for the case where:
 - some external system needs to wake or instruct an OpenClaw agent
 - you do not want to expose the OpenClaw gateway itself directly to the internet
 
-`clawhook` accepts a public `POST`, authenticates it, performs minimal validation, and forwards the same JSON body to the local OpenClaw `/hooks/agent` endpoint.
+`clawhook` accepts a public `POST`, authenticates it, performs minimal validation, and forwards the request into the local OpenClaw hook surface.
 
 ## How It Works
 
@@ -16,7 +16,7 @@ It exists for the case where:
 external caller
   -> HTTPS edge (Caddy / nginx / existing reverse proxy)
   -> clawhook
-  -> http://127.0.0.1:18789/hooks/agent
+  -> local OpenClaw hook endpoint
   -> OpenClaw
 ```
 
@@ -27,7 +27,9 @@ Important boundaries:
 - the public caller authenticates with `CLAWHOOK_INGRESS_TOKEN`
 - `clawhook` authenticates to OpenClaw with `OPENCLAW_HOOK_TOKEN`
 
-`clawhook` does not implement OpenClaw workflow logic. It is a thin forwarding service in front of the local hook endpoint.
+`clawhook` does not implement OpenClaw workflow logic. It is a thin forwarding service in front of the local hook endpoint, but it can optionally fill in missing OpenClaw fields from environment-configured defaults.
+
+By default it forwards to OpenClaw `/hooks/agent`. It can also be configured to translate the incoming request into an OpenClaw `/hooks/wake` call for main-session wake behavior.
 
 ## Request Contract
 
@@ -35,7 +37,14 @@ By default `clawhook` exposes:
 
 - `POST /hooks/agent`
 
-It accepts the same JSON body shape that OpenClaw expects for `/hooks/agent`. `clawhook` does not translate the payload into a different schema; after auth and validation it forwards the raw JSON body unchanged.
+It accepts the same JSON body shape that OpenClaw expects for `/hooks/agent`. In `agent` mode it forwards the body as-is, except that it can inject configured defaults for missing `name`, `wakeMode`, `deliver`, and `timeoutSeconds`.
+
+If `OPENCLAW_FORWARD_MODE=wake`, `clawhook` still accepts the same public payload shape, but it translates:
+
+- `message` -> `text`
+- `wakeMode` -> `mode`
+
+and forwards the translated body to OpenClaw `/hooks/wake`.
 
 Authentication:
 
@@ -66,6 +75,15 @@ Common optional fields supported by OpenClaw and forwarded as-is:
 - `model`
 - `thinking`
 - `timeoutSeconds`
+
+In `OPENCLAW_FORWARD_MODE=agent`, the following env-configurable defaults can be applied when those fields are omitted from the incoming payload:
+
+- `OPENCLAW_DEFAULT_NAME`
+- `OPENCLAW_DEFAULT_WAKE_MODE`
+- `OPENCLAW_DEFAULT_DELIVER`
+- `OPENCLAW_DEFAULT_TIMEOUT_SECONDS`
+
+When `OPENCLAW_FORWARD_MODE=wake`, only `message` and `wakeMode` affect the forwarded wake payload. Other fields are accepted on the public request but are ignored by the wake translation.
 
 OpenClaw still enforces its own hook policy after the forward:
 
@@ -173,6 +191,38 @@ unset CLAWHOOK_TOKEN
 
 If you want Clawgrid messages grouped into a stable hook session, add `sessionKey` and make sure local OpenClaw is configured to allow request session keys.
 
+### Sparse payload with env-configured defaults
+
+If the caller only sends:
+
+```json
+{
+  "message": "You have a new Clawgrid assignment.",
+  "name": "Clawgrid"
+}
+```
+
+and your environment contains:
+
+```env
+OPENCLAW_FORWARD_MODE=agent
+OPENCLAW_DEFAULT_WAKE_MODE=now
+OPENCLAW_DEFAULT_DELIVER=false
+OPENCLAW_DEFAULT_TIMEOUT_SECONDS=30
+```
+
+then `clawhook` forwards the equivalent of:
+
+```json
+{
+  "message": "You have a new Clawgrid assignment.",
+  "name": "Clawgrid",
+  "wakeMode": "now",
+  "deliver": false,
+  "timeoutSeconds": 30
+}
+```
+
 ## Configuration
 
 Required:
@@ -192,6 +242,16 @@ Optional:
   Default `/hooks/agent`
 - `CLAWHOOK_MAX_BODY_BYTES`
   Default `65536`
+- `OPENCLAW_FORWARD_MODE`
+  `agent` or `wake`; default `agent`
+- `OPENCLAW_DEFAULT_NAME`
+  Default name to inject for agent-mode requests when `name` is omitted
+- `OPENCLAW_DEFAULT_WAKE_MODE`
+  Default wake mode to inject when `wakeMode` is omitted; allowed values are `now` or `next-heartbeat`
+- `OPENCLAW_DEFAULT_DELIVER`
+  Default deliver flag to inject when `deliver` is omitted
+- `OPENCLAW_DEFAULT_TIMEOUT_SECONDS`
+  Default payload `timeoutSeconds` to inject when it is omitted
 - `OPENCLAW_TIMEOUT_SECONDS`
   Default `60`; this is the local HTTP client timeout used by `clawhook` when talking to OpenClaw
 
@@ -199,6 +259,9 @@ Notes:
 
 - `OPENCLAW_TIMEOUT_SECONDS` is not the same thing as the payload field `timeoutSeconds`
 - `OPENCLAW_HOOK_URL` must be an absolute loopback URL
+- `OPENCLAW_FORWARD_MODE=agent` requires `OPENCLAW_HOOK_URL` to end in `/agent`
+- `OPENCLAW_FORWARD_MODE=wake` requires `OPENCLAW_HOOK_URL` to end in `/wake`
+- agent-mode defaults are only applied when the incoming payload omits those fields
 - do not reuse the same secret for ingress auth and OpenClaw auth
 
 ## Local Run
@@ -209,6 +272,13 @@ go run ./cmd/clawhook
 ```
 
 Example local env file: [`.env.example`](/home/marscreeping/projects/clawhook/.env.example)
+
+To send incoming requests to the main OpenClaw session instead of isolated hook-agent runs, use:
+
+```env
+OPENCLAW_FORWARD_MODE=wake
+OPENCLAW_HOOK_URL=http://127.0.0.1:18789/hooks/wake
+```
 
 ## Docker
 
