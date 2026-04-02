@@ -13,7 +13,7 @@ const (
 	ForwardModeWake  ForwardMode = "wake"
 )
 
-type ForwardDefaults struct {
+type ForwardOverrides struct {
 	Name           string
 	WakeMode       string
 	Deliver        *bool
@@ -75,14 +75,14 @@ func parseForwardMode(raw string) (ForwardMode, error) {
 	}
 }
 
-func (h ValidatedHook) EffectiveName(defaults ForwardDefaults) string {
-	if h.Name != "" {
-		return h.Name
+func (h ValidatedHook) EffectiveName(overrides ForwardOverrides) string {
+	if overrides.Name != "" {
+		return overrides.Name
 	}
-	return defaults.Name
+	return h.Name
 }
 
-func (h ValidatedHook) ForwardBody(mode ForwardMode, rawBody []byte, defaults ForwardDefaults) []byte {
+func (h ValidatedHook) ForwardBody(mode ForwardMode, rawBody []byte, overrides ForwardOverrides) []byte {
 	if mode == ForwardModeWake {
 		type wakePayload struct {
 			Text string `json:"text"`
@@ -92,10 +92,10 @@ func (h ValidatedHook) ForwardBody(mode ForwardMode, rawBody []byte, defaults Fo
 		payload := wakePayload{
 			Text: h.Message,
 		}
-		if h.WakeMode != "" {
+		if overrides.WakeMode != "" {
+			payload.Mode = overrides.WakeMode
+		} else if h.WakeMode != "" {
 			payload.Mode = h.WakeMode
-		} else if defaults.WakeMode != "" {
-			payload.Mode = defaults.WakeMode
 		}
 
 		body, _ := json.Marshal(payload)
@@ -107,17 +107,17 @@ func (h ValidatedHook) ForwardBody(mode ForwardMode, rawBody []byte, defaults Fo
 		return append([]byte(nil), rawBody...)
 	}
 
-	if h.Name == "" && defaults.Name != "" {
-		payload["name"] = mustMarshalRaw(defaults.Name)
+	if overrides.Name != "" {
+		payload["name"] = mustMarshalRaw(overrides.Name)
 	}
-	if h.WakeMode == "" && defaults.WakeMode != "" {
-		payload["wakeMode"] = mustMarshalRaw(defaults.WakeMode)
+	if overrides.WakeMode != "" {
+		payload["wakeMode"] = mustMarshalRaw(overrides.WakeMode)
 	}
-	if _, ok := payload["deliver"]; !ok && defaults.Deliver != nil {
-		payload["deliver"] = mustMarshalRaw(*defaults.Deliver)
+	if overrides.Deliver != nil {
+		payload["deliver"] = mustMarshalRaw(*overrides.Deliver)
 	}
-	if _, ok := payload["timeoutSeconds"]; !ok && defaults.TimeoutSeconds != nil {
-		payload["timeoutSeconds"] = mustMarshalRaw(*defaults.TimeoutSeconds)
+	if overrides.TimeoutSeconds != nil {
+		payload["timeoutSeconds"] = mustMarshalRaw(*overrides.TimeoutSeconds)
 	}
 
 	body, err := json.Marshal(payload)

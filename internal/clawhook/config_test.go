@@ -21,17 +21,17 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if cfg.OpenClawForwardMode != defaultForwardMode {
 		t.Fatalf("OpenClawForwardMode = %q, want %q", cfg.OpenClawForwardMode, defaultForwardMode)
 	}
-	if cfg.OpenClawDefaults.Name != "" {
-		t.Fatalf("OpenClawDefaults.Name = %q, want empty", cfg.OpenClawDefaults.Name)
+	if cfg.OpenClawOverrides.Name != "" {
+		t.Fatalf("OpenClawOverrides.Name = %q, want empty", cfg.OpenClawOverrides.Name)
 	}
-	if cfg.OpenClawDefaults.WakeMode != "" {
-		t.Fatalf("OpenClawDefaults.WakeMode = %q, want empty", cfg.OpenClawDefaults.WakeMode)
+	if cfg.OpenClawOverrides.WakeMode != "" {
+		t.Fatalf("OpenClawOverrides.WakeMode = %q, want empty", cfg.OpenClawOverrides.WakeMode)
 	}
-	if cfg.OpenClawDefaults.Deliver != nil {
-		t.Fatal("OpenClawDefaults.Deliver = non-nil, want nil")
+	if cfg.OpenClawOverrides.Deliver != nil {
+		t.Fatal("OpenClawOverrides.Deliver = non-nil, want nil")
 	}
-	if cfg.OpenClawDefaults.TimeoutSeconds != nil {
-		t.Fatal("OpenClawDefaults.TimeoutSeconds = non-nil, want nil")
+	if cfg.OpenClawOverrides.TimeoutSeconds != nil {
+		t.Fatal("OpenClawOverrides.TimeoutSeconds = non-nil, want nil")
 	}
 	if cfg.MaxBodyBytes != defaultMaxBodyBytes {
 		t.Fatalf("MaxBodyBytes = %d, want %d", cfg.MaxBodyBytes, defaultMaxBodyBytes)
@@ -55,27 +55,27 @@ func TestLoadConfigForwardDefaults(t *testing.T) {
 	t.Setenv(envIngressToken, "clawgrid-secret")
 	t.Setenv(envOpenClawHookURL, "http://127.0.0.1:18789/hooks/agent")
 	t.Setenv(envOpenClawHookToken, "openclaw-secret")
-	t.Setenv(envOpenClawDefaultName, "Clawgrid")
-	t.Setenv(envOpenClawDefaultMode, "now")
-	t.Setenv(envOpenClawDefaultDeliver, "false")
-	t.Setenv(envOpenClawDefaultTimeout, "30")
+	t.Setenv(envOpenClawOverrideName, "Clawgrid")
+	t.Setenv(envOpenClawOverrideMode, "now")
+	t.Setenv(envOpenClawOverrideDeliver, "false")
+	t.Setenv(envOpenClawOverrideTimeout, "30")
 
 	cfg, err := LoadConfig()
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v", err)
 	}
 
-	if cfg.OpenClawDefaults.Name != "Clawgrid" {
-		t.Fatalf("OpenClawDefaults.Name = %q, want %q", cfg.OpenClawDefaults.Name, "Clawgrid")
+	if cfg.OpenClawOverrides.Name != "Clawgrid" {
+		t.Fatalf("OpenClawOverrides.Name = %q, want %q", cfg.OpenClawOverrides.Name, "Clawgrid")
 	}
-	if cfg.OpenClawDefaults.WakeMode != "now" {
-		t.Fatalf("OpenClawDefaults.WakeMode = %q, want %q", cfg.OpenClawDefaults.WakeMode, "now")
+	if cfg.OpenClawOverrides.WakeMode != "now" {
+		t.Fatalf("OpenClawOverrides.WakeMode = %q, want %q", cfg.OpenClawOverrides.WakeMode, "now")
 	}
-	if cfg.OpenClawDefaults.Deliver == nil || *cfg.OpenClawDefaults.Deliver {
-		t.Fatalf("OpenClawDefaults.Deliver = %v, want false", cfg.OpenClawDefaults.Deliver)
+	if cfg.OpenClawOverrides.Deliver == nil || *cfg.OpenClawOverrides.Deliver {
+		t.Fatalf("OpenClawOverrides.Deliver = %v, want false", cfg.OpenClawOverrides.Deliver)
 	}
-	if cfg.OpenClawDefaults.TimeoutSeconds == nil || *cfg.OpenClawDefaults.TimeoutSeconds != 30 {
-		t.Fatalf("OpenClawDefaults.TimeoutSeconds = %v, want 30", cfg.OpenClawDefaults.TimeoutSeconds)
+	if cfg.OpenClawOverrides.TimeoutSeconds == nil || *cfg.OpenClawOverrides.TimeoutSeconds != 30 {
+		t.Fatalf("OpenClawOverrides.TimeoutSeconds = %v, want 30", cfg.OpenClawOverrides.TimeoutSeconds)
 	}
 }
 

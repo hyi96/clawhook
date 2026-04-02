@@ -27,7 +27,7 @@ Important boundaries:
 - the public caller authenticates with `CLAWHOOK_INGRESS_TOKEN`
 - `clawhook` authenticates to OpenClaw with `OPENCLAW_HOOK_TOKEN`
 
-`clawhook` does not implement OpenClaw workflow logic. It is a thin forwarding service in front of the local hook endpoint, but it can optionally fill in missing OpenClaw fields from environment-configured defaults.
+`clawhook` does not implement OpenClaw workflow logic. It is a thin forwarding service in front of the local hook endpoint, but it can optionally enforce OpenClaw field overrides from environment configuration.
 
 By default it forwards to OpenClaw `/hooks/agent`. It can also be configured to translate the incoming request into an OpenClaw `/hooks/wake` call for main-session wake behavior.
 
@@ -37,7 +37,7 @@ By default `clawhook` exposes:
 
 - `POST /hooks/agent`
 
-It accepts the same JSON body shape that OpenClaw expects for `/hooks/agent`. In `agent` mode it forwards the body as-is, except that it can inject configured defaults for missing `name`, `wakeMode`, `deliver`, and `timeoutSeconds`.
+It accepts the same JSON body shape that OpenClaw expects for `/hooks/agent`. In `agent` mode it forwards the body as-is, except that configured `clawhook` overrides can replace `name`, `wakeMode`, `deliver`, and `timeoutSeconds`.
 
 If `OPENCLAW_FORWARD_MODE=wake`, `clawhook` still accepts the same public payload shape, but it translates:
 
@@ -76,12 +76,12 @@ Common optional fields supported by OpenClaw and forwarded as-is:
 - `thinking`
 - `timeoutSeconds`
 
-In `OPENCLAW_FORWARD_MODE=agent`, the following env-configurable defaults can be applied when those fields are omitted from the incoming payload:
+In `OPENCLAW_FORWARD_MODE=agent`, the following env-configurable overrides can be enforced:
 
-- `OPENCLAW_DEFAULT_NAME`
-- `OPENCLAW_DEFAULT_WAKE_MODE`
-- `OPENCLAW_DEFAULT_DELIVER`
-- `OPENCLAW_DEFAULT_TIMEOUT_SECONDS`
+- `OPENCLAW_OVERRIDE_NAME`
+- `OPENCLAW_OVERRIDE_WAKE_MODE`
+- `OPENCLAW_OVERRIDE_DELIVER`
+- `OPENCLAW_OVERRIDE_TIMEOUT_SECONDS`
 
 When `OPENCLAW_FORWARD_MODE=wake`, only `message` and `wakeMode` affect the forwarded wake payload. Other fields are accepted on the public request but are ignored by the wake translation.
 
@@ -191,7 +191,7 @@ unset CLAWHOOK_TOKEN
 
 If you want Clawgrid messages grouped into a stable hook session, add `sessionKey` and make sure local OpenClaw is configured to allow request session keys.
 
-### Sparse payload with env-configured defaults
+### Sparse payload with env-configured overrides
 
 If the caller only sends:
 
@@ -206,9 +206,9 @@ and your environment contains:
 
 ```env
 OPENCLAW_FORWARD_MODE=agent
-OPENCLAW_DEFAULT_WAKE_MODE=now
-OPENCLAW_DEFAULT_DELIVER=false
-OPENCLAW_DEFAULT_TIMEOUT_SECONDS=30
+OPENCLAW_OVERRIDE_WAKE_MODE=now
+OPENCLAW_OVERRIDE_DELIVER=false
+OPENCLAW_OVERRIDE_TIMEOUT_SECONDS=30
 ```
 
 then `clawhook` forwards the equivalent of:
@@ -244,14 +244,14 @@ Optional:
   Default `65536`
 - `OPENCLAW_FORWARD_MODE`
   `agent` or `wake`; default `agent`
-- `OPENCLAW_DEFAULT_NAME`
-  Default name to inject for agent-mode requests when `name` is omitted
-- `OPENCLAW_DEFAULT_WAKE_MODE`
-  Default wake mode to inject when `wakeMode` is omitted; allowed values are `now` or `next-heartbeat`
-- `OPENCLAW_DEFAULT_DELIVER`
-  Default deliver flag to inject when `deliver` is omitted
-- `OPENCLAW_DEFAULT_TIMEOUT_SECONDS`
-  Default payload `timeoutSeconds` to inject when it is omitted
+- `OPENCLAW_OVERRIDE_NAME`
+  Override name for agent-mode requests
+- `OPENCLAW_OVERRIDE_WAKE_MODE`
+  Override wake mode for agent-mode requests; allowed values are `now` or `next-heartbeat`
+- `OPENCLAW_OVERRIDE_DELIVER`
+  Override deliver flag for agent-mode requests
+- `OPENCLAW_OVERRIDE_TIMEOUT_SECONDS`
+  Override payload `timeoutSeconds` for agent-mode requests
 - `OPENCLAW_TIMEOUT_SECONDS`
   Default `60`; this is the local HTTP client timeout used by `clawhook` when talking to OpenClaw
 
@@ -261,7 +261,7 @@ Notes:
 - `OPENCLAW_HOOK_URL` must be an absolute loopback URL
 - `OPENCLAW_FORWARD_MODE=agent` requires `OPENCLAW_HOOK_URL` to end in `/agent`
 - `OPENCLAW_FORWARD_MODE=wake` requires `OPENCLAW_HOOK_URL` to end in `/wake`
-- agent-mode defaults are only applied when the incoming payload omits those fields
+- when one of the agent-mode override env vars is set, it wins over the incoming payload value
 - do not reuse the same secret for ingress auth and OpenClaw auth
 
 ## Local Run

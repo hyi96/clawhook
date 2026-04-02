@@ -12,23 +12,23 @@ import (
 )
 
 const (
-	defaultListenAddr         = "127.0.0.1:4187"
-	defaultPublicPath         = "/hooks/agent"
-	defaultForwardMode        = ForwardModeAgent
-	defaultTimeoutSeconds     = 60
-	defaultMaxBodyBytes       = 64 * 1024
-	envListenAddr             = "CLAWHOOK_LISTEN_ADDR"
-	envIngressToken           = "CLAWHOOK_INGRESS_TOKEN"
-	envMaxBodyBytes           = "CLAWHOOK_MAX_BODY_BYTES"
-	envPublicPath             = "CLAWHOOK_PUBLIC_PATH"
-	envOpenClawForwardMode    = "OPENCLAW_FORWARD_MODE"
-	envOpenClawDefaultName    = "OPENCLAW_DEFAULT_NAME"
-	envOpenClawDefaultMode    = "OPENCLAW_DEFAULT_WAKE_MODE"
-	envOpenClawDefaultDeliver = "OPENCLAW_DEFAULT_DELIVER"
-	envOpenClawDefaultTimeout = "OPENCLAW_DEFAULT_TIMEOUT_SECONDS"
-	envOpenClawHookURL        = "OPENCLAW_HOOK_URL"
-	envOpenClawHookToken      = "OPENCLAW_HOOK_TOKEN"
-	envOpenClawTimeoutSecs    = "OPENCLAW_TIMEOUT_SECONDS"
+	defaultListenAddr          = "127.0.0.1:4187"
+	defaultPublicPath          = "/hooks/agent"
+	defaultForwardMode         = ForwardModeAgent
+	defaultTimeoutSeconds      = 60
+	defaultMaxBodyBytes        = 64 * 1024
+	envListenAddr              = "CLAWHOOK_LISTEN_ADDR"
+	envIngressToken            = "CLAWHOOK_INGRESS_TOKEN"
+	envMaxBodyBytes            = "CLAWHOOK_MAX_BODY_BYTES"
+	envPublicPath              = "CLAWHOOK_PUBLIC_PATH"
+	envOpenClawForwardMode     = "OPENCLAW_FORWARD_MODE"
+	envOpenClawOverrideName    = "OPENCLAW_OVERRIDE_NAME"
+	envOpenClawOverrideMode    = "OPENCLAW_OVERRIDE_WAKE_MODE"
+	envOpenClawOverrideDeliver = "OPENCLAW_OVERRIDE_DELIVER"
+	envOpenClawOverrideTimeout = "OPENCLAW_OVERRIDE_TIMEOUT_SECONDS"
+	envOpenClawHookURL         = "OPENCLAW_HOOK_URL"
+	envOpenClawHookToken       = "OPENCLAW_HOOK_TOKEN"
+	envOpenClawTimeoutSecs     = "OPENCLAW_TIMEOUT_SECONDS"
 )
 
 type Config struct {
@@ -37,7 +37,7 @@ type Config struct {
 	IngressToken        string
 	MaxBodyBytes        int64
 	OpenClawForwardMode ForwardMode
-	OpenClawDefaults    ForwardDefaults
+	OpenClawOverrides   ForwardOverrides
 	OpenClawHookURL     string
 	OpenClawHookToken   string
 	OpenClawTimeout     time.Duration
@@ -65,7 +65,7 @@ func LoadConfig() (Config, error) {
 		return Config{}, fmt.Errorf("%s is invalid: %w", envOpenClawForwardMode, err)
 	}
 
-	openClawDefaults, err := loadForwardDefaults()
+	openClawOverrides, err := loadForwardOverrides()
 	if err != nil {
 		return Config{}, err
 	}
@@ -99,7 +99,7 @@ func LoadConfig() (Config, error) {
 		IngressToken:        ingressToken,
 		MaxBodyBytes:        maxBodyBytes,
 		OpenClawForwardMode: openClawForwardMode,
-		OpenClawDefaults:    openClawDefaults,
+		OpenClawOverrides:   openClawOverrides,
 		OpenClawHookURL:     openClawHookURL,
 		OpenClawHookToken:   openClawHookToken,
 		OpenClawTimeout:     time.Duration(timeoutSeconds) * time.Second,
@@ -167,24 +167,24 @@ func parseOptionalWakeMode(name string, raw string) (string, error) {
 	}
 }
 
-func loadForwardDefaults() (ForwardDefaults, error) {
-	defaultWakeMode, err := parseOptionalWakeMode(envOpenClawDefaultMode, os.Getenv(envOpenClawDefaultMode))
+func loadForwardOverrides() (ForwardOverrides, error) {
+	defaultWakeMode, err := parseOptionalWakeMode(envOpenClawOverrideMode, os.Getenv(envOpenClawOverrideMode))
 	if err != nil {
-		return ForwardDefaults{}, err
+		return ForwardOverrides{}, err
 	}
 
-	defaultDeliver, err := parseOptionalBool(envOpenClawDefaultDeliver, os.Getenv(envOpenClawDefaultDeliver))
+	defaultDeliver, err := parseOptionalBool(envOpenClawOverrideDeliver, os.Getenv(envOpenClawOverrideDeliver))
 	if err != nil {
-		return ForwardDefaults{}, err
+		return ForwardOverrides{}, err
 	}
 
-	defaultTimeoutSeconds, err := parseOptionalPositiveInt(envOpenClawDefaultTimeout, os.Getenv(envOpenClawDefaultTimeout))
+	defaultTimeoutSeconds, err := parseOptionalPositiveInt(envOpenClawOverrideTimeout, os.Getenv(envOpenClawOverrideTimeout))
 	if err != nil {
-		return ForwardDefaults{}, err
+		return ForwardOverrides{}, err
 	}
 
-	return ForwardDefaults{
-		Name:           strings.TrimSpace(os.Getenv(envOpenClawDefaultName)),
+	return ForwardOverrides{
+		Name:           strings.TrimSpace(os.Getenv(envOpenClawOverrideName)),
 		WakeMode:       defaultWakeMode,
 		Deliver:        defaultDeliver,
 		TimeoutSeconds: defaultTimeoutSeconds,
